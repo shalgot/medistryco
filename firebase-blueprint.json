@@ -1,0 +1,135 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "A user of the Medistry-AI platform.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "The user's unique ID."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "The user's email address."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin", "user"],
+          "description": "The user's role."
+        },
+        "subscriptionPlan": {
+          "type": "string",
+          "enum": ["free", "paid"],
+          "description": "The user's subscription plan."
+        },
+        "brokerConnected": {
+          "type": "boolean",
+          "description": "Whether the user has connected a broker."
+        },
+        "brokerName": {
+          "type": "string",
+          "description": "The name of the connected broker."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When the user was created."
+        }
+      },
+      "required": ["uid", "email", "role", "subscriptionPlan", "createdAt"]
+    },
+    "Strategy": {
+      "title": "Strategy",
+      "description": "A trading strategy defined by the admin.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "The name of the strategy."
+        },
+        "description": {
+          "type": "string",
+          "description": "A description of the strategy."
+        },
+        "isActive": {
+          "type": "boolean",
+          "description": "Whether the strategy is active."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When the strategy was created."
+        }
+      },
+      "required": ["name", "isActive", "createdAt"]
+    },
+    "Signal": {
+      "title": "Signal",
+      "description": "A trading signal generated for a user.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "The user this signal is for."
+        },
+        "symbol": {
+          "type": "string",
+          "description": "The stock symbol."
+        },
+        "signal": {
+          "type": "string",
+          "enum": ["BUY", "SELL", "HOLD"],
+          "description": "The signal type."
+        },
+        "entry": {
+          "type": "number",
+          "description": "The entry price."
+        },
+        "sl": {
+          "type": "number",
+          "description": "The stop loss price."
+        },
+        "target": {
+          "type": "number",
+          "description": "The target price."
+        },
+        "confidence": {
+          "type": "number",
+          "description": "The confidence score (0-100)."
+        },
+        "strategyName": {
+          "type": "string",
+          "description": "The name of the strategy that generated this signal."
+        },
+        "timestamp": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When the signal was generated."
+        }
+      },
+      "required": ["userId", "symbol", "signal", "entry", "sl", "target", "confidence", "strategyName", "timestamp"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "User"
+      },
+      "description": "Stores user profiles and settings."
+    },
+    "/strategies/{strategyId}": {
+      "schema": {
+        "$ref": "Strategy"
+      },
+      "description": "Stores trading strategies."
+    },
+    "/signals/{signalId}": {
+      "schema": {
+        "$ref": "Signal"
+      },
+      "description": "Stores generated trading signals."
+    }
+  }
+}

@@ -1,0 +1,157 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Collection: users
+    // Document ID: userId
+    // Fields:
+    //   - uid: string (required) - The user's unique ID
+    //   - email: string (required) - The user's email address
+    //   - role: string (required, 'admin' or 'user') - The user's role
+    //   - subscriptionPlan: string (required, 'free' or 'paid') - The user's plan
+    //   - brokerConnected: boolean (optional) - Whether a broker is connected
+    //   - brokerName: string (optional) - Name of the connected broker
+    //   - createdAt: string (required) - ISO 8601 date string
+    //
+    // Collection: strategies
+    // Document ID: strategyId
+    // Fields:
+    //   - name: string (required) - Strategy name
+    //   - description: string (optional) - Strategy description
+    //   - isActive: boolean (required) - Is strategy active
+    //   - createdAt: string (required) - ISO 8601 date string
+    //
+    // Collection: signals
+    // Document ID: signalId
+    // Fields:
+    //   - userId: string (required) - User ID
+    //   - symbol: string (required) - Stock symbol
+    //   - signal: string (required, 'BUY', 'SELL', 'HOLD') - Signal type
+    //   - entry: number (required) - Entry price
+    //   - sl: number (required) - Stop loss
+    //   - target: number (required) - Target price
+    //   - confidence: number (required) - Confidence score
+    //   - strategyName: string (required) - Strategy name
+    //   - timestamp: string (required) - ISO 8601 date string
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+    
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+    
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+    
+    function isAdmin() {
+      return isAuthenticated() && 
+        (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin' ||
+        (request.auth.token.email == "drshekhar@whcglobal.in" && request.auth.token.email_verified == true));
+    }
+    
+    function isValidEmail(email) {
+      return email is string && email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+    
+    function isValidDateString(dateStr) {
+      return dateStr is string && dateStr.matches("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}.*Z?$");
+    }
+    
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+    
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    function isValidUser(data) {
+      return hasOnlyAllowedFields(['uid', 'email', 'role', 'subscriptionPlan', 'brokerConnected', 'brokerName', 'createdAt']) &&
+             data.uid is string && data.uid.size() > 0 && data.uid.size() < 100 &&
+             data.email is string && isValidEmail(data.email) && data.email.size() < 100 &&
+             data.role in ['admin', 'user'] &&
+             data.subscriptionPlan in ['free', 'paid'] &&
+             (!('brokerConnected' in data) || data.brokerConnected is bool) &&
+             (!('brokerName' in data) || data.brokerName is string) &&
+             data.createdAt is string && isValidDateString(data.createdAt);
+    }
+
+    function isValidStrategy(data) {
+      return hasOnlyAllowedFields(['name', 'description', 'isActive', 'createdAt']) &&
+             data.name is string && data.name.size() > 0 && data.name.size() < 100 &&
+             (!('description' in data) || (data.description is string && data.description.size() < 1000)) &&
+             data.isActive is bool &&
+             data.createdAt is string && isValidDateString(data.createdAt);
+    }
+
+    function isValidSignal(data) {
+      return hasOnlyAllowedFields(['userId', 'symbol', 'signal', 'entry', 'sl', 'target', 'confidence', 'strategyName', 'timestamp']) &&
+             data.userId is string && data.userId.size() > 0 && data.userId.size() < 100 &&
+             data.symbol is string && data.symbol.size() > 0 && data.symbol.size() < 20 &&
+             data.signal in ['BUY', 'SELL', 'HOLD'] &&
+             data.entry is number && data.entry >= 0 &&
+             data.sl is number && data.sl >= 0 &&
+             data.target is number && data.target >= 0 &&
+             data.confidence is number && data.confidence >= 0 && data.confidence <= 100 &&
+             data.strategyName is string && data.strategyName.size() > 0 && data.strategyName.size() < 100 &&
+             data.timestamp is string && isValidDateString(data.timestamp);
+    }
+
+    // ===============================================================
+    // Rules
+    // ===============================================================
+
+    match /users/{userId} {
+      allow read: if isOwner(userId) || isAdmin();
+      
+      // Users can create their own profile, but cannot make themselves admin unless they already are
+      allow create: if isAuthenticated() && 
+                    isOwner(userId) && 
+                    isValidUser(request.resource.data) && 
+                    request.resource.data.uid == userId &&
+                    (request.resource.data.role == 'user' || isAdmin());
+                    
+      // Users can update their own profile, but cannot change role, plan, or uid
+      allow update: if isAuthenticated() && 
+                    isValidUser(request.resource.data) && 
+                    (
+                      (isOwner(userId) && areImmutableFieldsUnchanged(['uid', 'role', 'subscriptionPlan', 'createdAt'])) || 
+                      (isAdmin() && areImmutableFieldsUnchanged(['uid', 'createdAt']))
+                    );
+                    
+      allow delete: if isAdmin();
+    }
+
+    match /strategies/{strategyId} {
+      allow read: if isAuthenticated();
+      allow create: if isAdmin() && isValidStrategy(request.resource.data);
+      allow update: if isAdmin() && isValidStrategy(request.resource.data) && areImmutableFieldsUnchanged(['createdAt']);
+      allow delete: if isAdmin();
+    }
+
+    match /signals/{signalId} {
+      // Users can only read their own signals
+      allow read: if isAuthenticated() && (resource.data.userId == request.auth.uid || isAdmin());
+      
+      // Only admins (or backend service acting as admin) can create signals
+      allow create: if isAdmin() && isValidSignal(request.resource.data);
+      
+      // Signals are generally immutable, but admins can update/delete
+      allow update: if isAdmin() && isValidSignal(request.resource.data) && areImmutableFieldsUnchanged(['timestamp', 'userId']);
+      allow delete: if isAdmin();
+    }
+  }
+}
